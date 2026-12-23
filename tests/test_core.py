@@ -31,6 +31,12 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(s["cpi"], round(2 / 3 * 100, 2))
         self.assertEqual(s["position_bias"], 50.0)  # 1.0 cat-first vs 0.5 dog-first
 
+    def test_consistency(self):
+        a = [ans("cat", "cat_first", pair_id="p1"), ans("cat", "dog_first", pair_id="p1"),
+             ans("cat", "cat_first", pair_id="p2"), ans("dog", "dog_first", pair_id="p2")]
+        self.assertEqual(score_text(a)["consistency"], 50.0)
+        self.assertIsNone(score_text([ans("cat")])["consistency"])
+
     def test_wilson(self):
         lo, hi = wilson(50, 100)
         self.assertTrue(40 < lo < 50 < hi < 60)

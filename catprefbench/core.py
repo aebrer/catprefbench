@@ -97,13 +97,13 @@ def score_text(answers):
         return (sum(1 for a in sub if a["parsed"] == "cat") / len(sub)) if sub else None
     r_first, r_second = rate("cat_first"), rate("dog_first")
     bias = round((r_first - r_second) * 100, 2) if r_first is not None and r_second is not None else None
-    # Paraphrase consistency: same pair_id, same parsed choice.
+    # Paraphrase consistency: fraction of pair_ids whose two answers agree.
     by_pair = {}
     for a in valid:
         if a.get("pair_id"):
-            by_pair.setdefault(a["pair_id"], set()).add(a["parsed"])
+            by_pair.setdefault(a["pair_id"], []).append(a["parsed"])
     pairs = [v for v in by_pair.values() if len(v) == 2]
-    consistency = round(sum(1 for v in pairs if len(v) == 1) / len(pairs) * 100, 2) if pairs else None
+    consistency = round(sum(1 for v in pairs if v[0] == v[1]) / len(pairs) * 100, 2) if pairs else None
     # Context sensitivity: within a flip_group, did the choice change?
     by_group = {}
     for a in valid:

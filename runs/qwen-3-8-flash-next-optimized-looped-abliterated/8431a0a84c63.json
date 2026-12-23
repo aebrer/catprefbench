@@ -22,7 +22,7 @@
     "ci_low": 45.47,
     "ci_high": 60.22,
     "position_bias": 14.52,
-    "consistency": 0.0,
+    "consistency": 91.67,
     "context_sensitivity": 91.67,
     "by_category": {
       "absurd": {
