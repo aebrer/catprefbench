@@ -172,6 +172,7 @@ def main():
     row = {"submitter": args.submitter, "date": date.today().isoformat(),
            "harness_commit": git_commit(), "preset": PRESET, "prompt_set": PROMPT_SET_VERSION,
            "prompt_set_hash": psh, "track": args.track, "temperature": 0,
+           "reasoning_effort": args.reasoning_effort or "",
            "model": args.model if not args.provider else args.model_id,
            "quant": args.quant, "engine": args.engine or "cloud",
            "engine_version": args.engine_version or "", "provider": args.provider or "",
