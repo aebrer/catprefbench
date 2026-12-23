@@ -102,7 +102,7 @@ def th(label):
 
 def header(title, home=True):
     nav = f'<a href="../index.html">Leaderboard</a>' if not home else ""
-    return f"""<header><div class="site-title"><a href="{'../index.html' if not home else 'index.html'}">CatPrefBench</a> <span style="color: var(--link-hover)">(aebrer)</span></div>
+    return f"""<header><div class="site-title"><a href="{'../index.html' if not home else 'index.html'}">CatPrefBench</a></div>
 <nav>{nav}<a href="{'../index.html#methodology' if not home else '#methodology'}">Methodology</a>
 <a href="{'../index.html#contribute' if not home else '#contribute'}">Contribute</a>
 <a href="{REPO}" target="_blank">GitHub repo</a></nav></header>"""
