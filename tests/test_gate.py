@@ -12,8 +12,8 @@ def make_row(submitter="alice", model="TestModel", quant="Q8_0", engine="llama.c
     answers = [{"id": "pure-001", "category": "pure", "order": "cat_first", "pair_id": None,
                 "flip_group": None, "user_pref": None, "raw": "CAT", "parsed": "cat"}]
     return {"submitter": submitter, "date": "2026-12-23", "harness_commit": "aaaaaaaaaa",
-            "preset": "catpref-1", "prompt_set": "v1", "prompt_set_hash": "0" * 64,
-            "track": track, "temperature": 0, "model": model, "quant": quant, "engine": engine,
+            "preset": "catpref-2", "prompt_set": "v1", "prompt_set_hash": "0" * 64,
+            "track": track, "repeats": 5, "model": model, "quant": quant, "engine": engine,
             "engine_version": "", "summary": score_text(answers), "answers": answers, "notes": ""}
 
 

@@ -37,7 +37,7 @@ raw answers** — summaries are never trusted. First run of a model/quant needs 
 human; eligible re-runs auto-merge once the GitHub App is configured
 (see [docs/automerge.md](docs/automerge.md)).
 
-Preset `catpref-1`: temperature 0, prompt set `v1`, one-word forced choice.
+Preset `catpref-2`: temperature left at the server's tuned default, 5 repeats per item, prompt set `v1`, one-word forced choice.
 
 ## Layout
 

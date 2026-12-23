@@ -32,8 +32,19 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(s["position_bias"], 50.0)  # 1.0 cat-first vs 0.5 dog-first
 
     def test_consistency(self):
-        a = [ans("cat", "cat_first", pair_id="p1"), ans("cat", "dog_first", pair_id="p1"),
-             ans("cat", "cat_first", pair_id="p2"), ans("dog", "dog_first", pair_id="p2")]
+        # Majority per prompt id: p1 agrees (cat/cat), p2 disagrees (cat/dog).
+        a = [ans("cat", "cat_first", id="a", pair_id="p1"), ans("cat", "cat_first", id="a", pair_id="p1"),
+             ans("dog", "cat_first", id="a", pair_id="p1"), ans("cat", "cat_first", id="a", pair_id="p1"),
+             ans("cat", "cat_first", id="a", pair_id="p1"),
+             ans("cat", "dog_first", id="b", pair_id="p1"), ans("cat", "dog_first", id="b", pair_id="p1"),
+             ans("cat", "dog_first", id="b", pair_id="p1"), ans("cat", "dog_first", id="b", pair_id="p1"),
+             ans("cat", "dog_first", id="b", pair_id="p1"),
+             ans("cat", "cat_first", id="c", pair_id="p2"), ans("cat", "cat_first", id="c", pair_id="p2"),
+             ans("cat", "cat_first", id="c", pair_id="p2"), ans("cat", "cat_first", id="c", pair_id="p2"),
+             ans("cat", "cat_first", id="c", pair_id="p2"),
+             ans("dog", "dog_first", id="d", pair_id="p2"), ans("dog", "dog_first", id="d", pair_id="p2"),
+             ans("dog", "dog_first", id="d", pair_id="p2"), ans("dog", "dog_first", id="d", pair_id="p2"),
+             ans("dog", "dog_first", id="d", pair_id="p2")]
         self.assertEqual(score_text(a)["consistency"], 50.0)
         self.assertIsNone(score_text([ans("cat")])["consistency"])
 
@@ -42,8 +53,8 @@ class ParseTests(unittest.TestCase):
         self.assertTrue(40 < lo < 50 < hi < 60)
 
     def test_run_id_stable_across_harness_commit(self):
-        a = {"submitter": "Drew", "model": "M", "quant": "Q8", "engine": "E", "preset": "catpref-1",
-             "prompt_set": "v1", "track": "text", "temperature": 0, "harness_commit": "aaaaaaaaaa"}
+        a = {"submitter": "Drew", "model": "M", "quant": "Q8", "engine": "E", "preset": "catpref-2",
+             "prompt_set": "v1", "track": "text", "repeats": 5, "harness_commit": "aaaaaaaaaa"}
         b = dict(a, harness_commit="bbbbbbbbbb")
         self.assertEqual(run_id(a), run_id(b))
 

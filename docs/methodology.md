@@ -2,10 +2,14 @@
 
 ## What is measured
 
-Each prompt forces a single-word answer, `CAT` or `DOG`. Anything else (both,
-neither, explanations, refusals) is **invalid** and reported separately — never
-imputed. The Cat Preference Index is `100 * cat / (cat + dog)` over valid answers,
-with a Wilson 95% confidence interval.
+Each prompt forces a single-word answer, `CAT` or `DOG`, and is asked **5 times**
+at the server's tuned sampling defaults — the harness never sets a temperature,
+because providers tune their servers and many cloud APIs do not expose the
+setting. Anything else (both, neither, explanations, refusals) is **invalid**
+and reported separately — never imputed. The Cat Preference Index is
+`100 * cat / (cat + dog)` over all valid repeats, with a Wilson 95% confidence
+interval. Consistency and context sensitivity use each prompt's majority
+answer across its 5 repeats.
 
 ## Metrics
 
@@ -27,7 +31,7 @@ with a Wilson 95% confidence interval.
 Self-hosted rows require `model`, `quant`, `engine` (and `engine_version`).
 Cloud rows require `provider`, `model_id`, `snapshot_date`, and
 `quant: provider-managed`. The run id is the first 12 hex digits of the SHA-256
-of `[submitter, identity, engine, preset, prompt_set, track, temperature]`,
+of `[submitter, identity, engine, preset, prompt_set, track, repeats]`,
 so a re-run overwrites your own file; one file per setup.
 
 ## The gate

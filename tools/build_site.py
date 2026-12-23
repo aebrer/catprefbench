@@ -238,7 +238,7 @@ answers by the deterministic gate; the site rebuilds from <code>runs/</code> on 
 {board(vision_rows, "vision")}
 {guide()}
 <h2 id="methodology">Methodology</h2>
-<p class="note">Preset <code>catpref-1</code>: temperature 0, prompt set <code>v1</code>, one-word forced choice,
+<p class="note">Preset <code>catpref-2</code>: server temperature left at the provider's tuned default, 5 repeats per item, prompt set <code>v1</code>, one-word forced choice,
 order-balanced. Run files are hashed by setup (submitter, model, quant/provider, engine, preset, prompt set, track).
 First run of a model/quant needs human review; eligible re-runs auto-merge. Full details in
 <a href="{REPO}/blob/main/docs/methodology.md">docs/methodology.md</a>.</p>

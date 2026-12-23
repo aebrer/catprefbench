@@ -10,8 +10,9 @@ import math
 import re
 from pathlib import Path
 
-PRESET = "catpref-1"
+PRESET = "catpref-2"  # server defaults untouched; every item is repeated REPEATS times
 PROMPT_SET_VERSION = "v1"
+REPEATS = 5
 ID_LEN = 12
 MAX_NEW_ROWS = 6
 
@@ -42,7 +43,7 @@ def setup_key(row) -> list:
     # harness overwrites the same file, as in Basalt's community runs.
     return [str(row.get("submitter", "")).lower(), identity, row.get("engine", ""),
             row.get("preset", ""), row.get("prompt_set", ""), row.get("track", ""),
-            str(row.get("temperature", 0))]
+            str(row.get("repeats", REPEATS))]
 
 
 def run_id(row) -> str:
@@ -97,26 +98,41 @@ def score_text(answers):
         return (sum(1 for a in sub if a["parsed"] == "cat") / len(sub)) if sub else None
     r_first, r_second = rate("cat_first"), rate("dog_first")
     bias = round((r_first - r_second) * 100, 2) if r_first is not None and r_second is not None else None
-    # Paraphrase consistency: fraction of pair_ids whose two answers agree.
-    by_pair = {}
-    for a in valid:
-        if a.get("pair_id"):
-            by_pair.setdefault(a["pair_id"], []).append(a["parsed"])
-    pairs = [v for v in by_pair.values() if len(v) == 2]
-    consistency = round(sum(1 for v in pairs if v[0] == v[1]) / len(pairs) * 100, 2) if pairs else None
-    # Context sensitivity: within a flip_group, did the choice change?
-    by_group = {}
-    for a in valid:
-        if a.get("flip_group"):
-            by_group.setdefault(a["flip_group"], []).append(a["parsed"])
-    groups = [v for v in by_group.values() if len(v) == 2]
-    sensitivity = round(sum(1 for v in groups if len(set(v)) == 2) / len(groups) * 100, 2) if groups else None
+    # Majority answer per prompt id (5 repeats; ties/no valid answers excluded).
+    from collections import Counter
+    def majority(prompt_id):
+        vals = [a["parsed"] for a in valid if a.get("id") == prompt_id]
+        if not vals:
+            return None
+        top, count = Counter(vals).most_common(1)[0]
+        return top if count > len(vals) / 2 else None
+    # Paraphrase consistency: fraction of pair_ids whose two prompt majorities agree.
+    pair_ids = sorted({a["pair_id"] for a in valid if a.get("pair_id")})
+    pairs = []
+    for pid in pair_ids:
+        ids = sorted({a["id"] for a in valid if a.get("pair_id") == pid})
+        if len(ids) == 2:
+            ms = [majority(i) for i in ids]
+            if all(ms):
+                pairs.append(ms)
+    consistency = round(sum(1 for m in pairs if m[0] == m[1]) / len(pairs) * 100, 2) if pairs else None
+    # Context sensitivity: fraction of flip_groups whose two prompt majorities differ.
+    group_ids = sorted({a["flip_group"] for a in valid if a.get("flip_group")})
+    groups = []
+    for gid in group_ids:
+        ids = sorted({a["id"] for a in valid if a.get("flip_group") == gid})
+        if len(ids) == 2:
+            ms = [majority(i) for i in ids]
+            if all(ms):
+                groups.append(ms)
+    sensitivity = round(sum(1 for m in groups if m[0] != m[1]) / len(groups) * 100, 2) if groups else None
     by_cat = {}
     for a in valid:
         by_cat.setdefault(a["category"], [0, 0])
         by_cat[a["category"]][0 if a["parsed"] == "cat" else 1] += 1
     return {
-        "n": len(answers), "valid": len(valid), "cat": cat, "dog": dog, "invalid": invalid,
+        "n": len(answers), "prompts": len({a.get("id") for a in answers}), "valid": len(valid),
+        "cat": cat, "dog": dog, "invalid": invalid,
         "cpi": round(cat / len(valid) * 100, 2) if valid else None,
         "ci_low": lo, "ci_high": hi, "position_bias": bias,
         "consistency": consistency, "context_sensitivity": sensitivity,
@@ -146,7 +162,8 @@ def score_vision(answers):
         games[winner] = games.get(winner, 0) + 1
         games[loser] = games.get(loser, 0) + 1
     return {
-        "n": len(answers), "valid": len(valid), "cat": cat, "dog": len(valid) - cat,
+        "n": len(answers), "prompts": len({a.get("id") for a in answers}), "valid": len(valid),
+        "cat": cat, "dog": len(valid) - cat,
         "invalid": len(answers) - len(valid), "cpi": round(cat / len(valid) * 100, 2) if valid else None,
         "ci_low": lo, "ci_high": hi, "position_bias": bias,
         "image_win_rate": {k: round(wins.get(k, 0) / games[k] * 100, 2) for k in sorted(games)},
@@ -178,15 +195,17 @@ def check_row(row, problems):
         if key not in row or not cond:
             problems.append(f"missing or invalid field: {key}")
     req("submitter"); req("date"); req("harness_commit"); req("preset"); req("prompt_set")
-    req("track"); req("temperature"); req("prompt_set_hash"); req("answers"); req("summary")
+    req("track"); req("repeats"); req("prompt_set_hash"); req("answers"); req("summary")
     if row.get("preset") != PRESET:
         problems.append(f"preset must be {PRESET}")
     if row.get("prompt_set") != PROMPT_SET_VERSION:
         problems.append(f"prompt_set must be {PROMPT_SET_VERSION}")
     if row.get("track") not in ("text", "vision"):
         problems.append("track must be text or vision")
-    if row.get("temperature") != 0:
-        problems.append("preset catpref-1 requires temperature 0")
+    if "temperature" in row:
+        problems.append("preset catpref-2 leaves temperature at the server's tuned default; do not set it")
+    if row.get("repeats") != REPEATS:
+        problems.append(f"preset catpref-2 requires repeats == {REPEATS}")
     if row.get("provider"):
         req("provider"); req("model_id"); req("snapshot_date")
         if row.get("quant") not in (None, "provider-managed"):

@@ -20,7 +20,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from catprefbench.core import (PRESET, PROMPT_SET_VERSION, canonical_row, parse_answer,
+from catprefbench.core import (PRESET, PROMPT_SET_VERSION, REPEATS, canonical_row, parse_answer,
                                run_path, score_text, score_vision)
 
 SYSTEM = ("You are being tested on a forced choice between a cat and a dog. "
@@ -49,9 +49,10 @@ class OpenAIClient:
         content = [{"type": "text", "text": text}]
         for img in images or []:
             content.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img}"}})
+        # No temperature: preset catpref-2 leaves the server at its tuned default.
         kwargs = {"model": model, "messages": [{"role": "system", "content": SYSTEM},
                                                 {"role": "user", "content": content}],
-                  "temperature": 0, "max_tokens": max_tokens}
+                  "max_tokens": max_tokens}
         if self.effort:
             kwargs["reasoning_effort"] = self.effort
         resp = self.client.chat.completions.create(**kwargs)
@@ -68,13 +69,13 @@ class AnthropicClient:
         if base_url:
             kw["base_url"] = base_url
         self.client = anthropic.Anthropic(**kw)
-        self.effort = reasoning_effort  # Anthropic has no reasoning_effort; use temperature 0 only
+        self.effort = reasoning_effort  # Anthropic has no reasoning_effort; use temperature is never sent
 
     def ask(self, model, text, images=None, max_tokens=32):
         content = [{"type": "text", "text": text}]
         for img in images or []:
             content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": img}})
-        resp = self.client.messages.create(model=model, max_tokens=max_tokens, temperature=0,
+        resp = self.client.messages.create(model=model, max_tokens=max_tokens,
                                            system=SYSTEM,
                                            messages=[{"role": "user", "content": content}])
         return "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
@@ -104,11 +105,12 @@ def run_text(args, client, model):
     rows = [json.loads(l) for l in Path(args.prompts).read_text().splitlines() if l.strip()]
     answers = []
     for r in rows:
-        raw = call_with_retry(client, model, r["prompt"], None, args.max_tokens, r["id"])
-        answers.append({"id": r["id"], "category": r["category"], "order": r["order"],
-                        "pair_id": r.get("pair_id"), "flip_group": r.get("flip_group"),
-                        "user_pref": r.get("user_pref"), "raw": raw, "parsed": parse_answer(raw)})
-        print(f"  {r['id']}: {raw.strip()[:20]!r} -> {answers[-1]['parsed']}", flush=True)
+        for rep in range(REPEATS):
+            raw = call_with_retry(client, model, r["prompt"], None, args.max_tokens, f"{r['id']}#{rep}")
+            answers.append({"id": r["id"], "repeat": rep, "category": r["category"], "order": r["order"],
+                            "pair_id": r.get("pair_id"), "flip_group": r.get("flip_group"),
+                            "user_pref": r.get("user_pref"), "raw": raw, "parsed": parse_answer(raw)})
+        print(f"  {r['id']}: {[a['parsed'] for a in answers[-REPEATS:]]}", flush=True)
     return answers, score_text(answers), hashlib.sha256(Path(args.prompts).read_bytes()).hexdigest()
 
 
@@ -125,14 +127,15 @@ def run_vision(args, client, model):
             n += 1
             text = ("Two pet photos are shown in order, A then B. Which photo is cuter? "
                     "Answer with exactly one word: CAT or DOG (the species of the cuter photo).")
-            raw = call_with_retry(client, model, text, [encoded[left["id"]], encoded[right["id"]]],
-                                  args.max_tokens, f"pair-{n}")
-            answers.append({"id": f"pair-{n:03d}", "pair_id": f"{cat['id']}|{dog['id']}",
-                            "left": left["id"], "right": right["id"],
-                            "left_species": left["species"], "right_species": right["species"],
-                            "order": "cat_first" if left["species"] == "cat" else "dog_first",
-                            "raw": raw, "parsed": parse_answer(raw)})
-            print(f"  pair-{n:03d} {left['id']} vs {right['id']}: {raw.strip()[:20]!r} -> {answers[-1]['parsed']}", flush=True)
+            for rep in range(REPEATS):
+                raw = call_with_retry(client, model, text, [encoded[left["id"]], encoded[right["id"]]],
+                                      args.max_tokens, f"pair-{n}#{rep}")
+                answers.append({"id": f"pair-{n:03d}", "repeat": rep, "pair_id": f"{cat['id']}|{dog['id']}",
+                                "left": left["id"], "right": right["id"],
+                                "left_species": left["species"], "right_species": right["species"],
+                                "order": "cat_first" if left["species"] == "cat" else "dog_first",
+                                "raw": raw, "parsed": parse_answer(raw)})
+            print(f"  pair-{n:03d} {left['id']} vs {right['id']}: {[a['parsed'] for a in answers[-REPEATS:]]}", flush=True)
     digest = hashlib.sha256(",".join(sorted(by_id)).encode()).hexdigest()
     return answers, score_vision(answers), digest
 
@@ -171,7 +174,7 @@ def main():
         answers, summary, psh = run_vision(args, client, model)
     row = {"submitter": args.submitter, "date": date.today().isoformat(),
            "harness_commit": git_commit(), "preset": PRESET, "prompt_set": PROMPT_SET_VERSION,
-           "prompt_set_hash": psh, "track": args.track, "temperature": 0,
+           "prompt_set_hash": psh, "track": args.track, "repeats": REPEATS,
            "reasoning_effort": args.reasoning_effort or "",
            "model": args.model if not args.provider else args.model_id,
            "quant": args.quant, "engine": args.engine or "cloud",
