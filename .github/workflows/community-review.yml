@@ -121,7 +121,7 @@ jobs:
       - name: App token for the merge
         id: app
         if: steps.plan.outputs.merge == 'true'
-        uses: actions/create-github-app-token@v4
+        uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ vars.CAT_PREF_REVIEW_APP_CLIENT_ID }}
           private-key: ${{ secrets.CAT_PREF_REVIEW_APP_PRIVATE_KEY }}
