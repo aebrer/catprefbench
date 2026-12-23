@@ -1,0 +1,136 @@
+name: community review
+
+# Decides what happens to a community run PR: deterministic gate first, then
+# labels + comment, and a squash merge only when the gate passes, the PR is
+# not a first-of-model run, and the GitHub App (bypass actor) is configured
+# with COMMUNITY_AUTOMERGE=live. Without the App, eligible PRs are labelled
+# community-auto-merge-eligible and a maintainer merges them. The privileged
+# job never runs anything from the PR: it checks out the base commit and
+# reads PR run files as data through the API.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ["runs/**"]
+
+permissions: {}
+
+concurrency:
+  group: community-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  decide:
+    if: github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Read the pull request as data
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR}/files" --jq '.[] | [.filename, .status]' | jq -s . > "${RUNNER_TEMP}/changed.json"
+          MERGE_BASE=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE_SHA}...${HEAD_SHA}" --jq .merge_base_commit.sha)
+          mkdir -p "${RUNNER_TEMP}/base" "${RUNNER_TEMP}/head"
+          if git cat-file -e "${MERGE_BASE}:runs" 2>/dev/null; then
+            git archive --format=tar "${MERGE_BASE}" -- runs | tar -x -C "${RUNNER_TEMP}/base"
+          fi
+          if [ "$(jq '[.[] | select(.[1] == "added" or .[1] == "modified")] | length' "${RUNNER_TEMP}/changed.json")" -le 6 ]; then
+            { jq -r '.[] | select(.[1] == "added" or .[1] == "modified") | .[0]' "${RUNNER_TEMP}/changed.json" \
+                | grep -E '^runs/[^/]+/[0-9a-f]{12}\.json$' || true; } | while read -r f; do
+              mkdir -p "${RUNNER_TEMP}/head/$(dirname "$f")"
+              gh api "repos/${GITHUB_REPOSITORY}/contents/${f}?ref=${HEAD_SHA}" \
+                -H "Accept: application/vnd.github.raw+json" > "${RUNNER_TEMP}/head/${f}"
+            done
+          fi
+      - name: Gate (deterministic checks, no secrets)
+        id: gate
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          python3 tools/gate.py "${RUNNER_TEMP}/base" "${RUNNER_TEMP}/head" "${AUTHOR}" \
+            "${RUNNER_TEMP}/changed.json" "${RUNNER_TEMP}/gate.json"
+          echo "status=$(jq -r .status "${RUNNER_TEMP}/gate.json")" >> "${GITHUB_OUTPUT}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: community-gate
+          path: ${{ runner.temp }}/gate.json
+          retention-days: 3
+
+  act:
+    needs: decide
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: community-gate
+          path: ${{ runner.temp }}
+      - name: Decide labels, comment, and merge eligibility
+        id: plan
+        env:
+          MODE: ${{ vars.COMMUNITY_AUTOMERGE }}
+          APP_ID: ${{ vars.CAT_PREF_REVIEW_APP_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          STATUS=$(jq -r .status "${RUNNER_TEMP}/gate.json")
+          MERGE=false
+          if [ "$STATUS" = "pass" ] && [ "$MODE" = "live" ] && [ -n "$APP_ID" ]; then MERGE=true; fi
+          echo "merge=$MERGE" >> "${GITHUB_OUTPUT}"
+          { echo "status=$STATUS"; jq -r '.reasons[]? // empty' "${RUNNER_TEMP}/gate.json"; } > "${RUNNER_TEMP}/plan.txt"
+          cat "${RUNNER_TEMP}/plan.txt"
+      - name: Label and comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          STATUS=$(jq -r .status "${RUNNER_TEMP}/gate.json")
+          case "$STATUS" in
+            pass) LABEL=community-auto-merge-eligible ;;
+            human) LABEL=community-needs-review ;;
+            *) LABEL=community-needs-changes ;;
+          esac
+          gh label create "$LABEL" --repo "${GITHUB_REPOSITORY}" --color F9D0C4 --description "CatPrefBench community run: $STATUS" --force >/dev/null || true
+          gh pr edit "$PR" --repo "${GITHUB_REPOSITORY}" --add-label "$LABEL" || true
+          { echo "<!-- catpref-gate -->"; echo "Gate status: $STATUS"; jq -r '.reasons[]? // empty' "${RUNNER_TEMP}/gate.json" | sed 's/^/ - /'; } > "${RUNNER_TEMP}/comment.md"
+          gh pr comment "$PR" --repo "${GITHUB_REPOSITORY}" --body-file "${RUNNER_TEMP}/comment.md" || true
+      - name: App token for the merge
+        id: app
+        if: steps.plan.outputs.merge == 'true'
+        uses: actions/create-github-app-token@v4
+        with:
+          client-id: ${{ vars.CAT_PREF_REVIEW_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CAT_PREF_REVIEW_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Squash-merge the gated commit
+        if: steps.plan.outputs.merge == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh pr merge "$PR" --repo "${GITHUB_REPOSITORY}" --squash --match-head-commit "$HEAD_SHA"

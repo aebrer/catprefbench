@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "catprefbench"
+version = "1.0.0"
+description = "Forced-choice cat-vs-dog preference benchmark for language models"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+openai = ["openai>=1.0"]
+anthropic = ["anthropic>=0.30"]
+all = ["openai>=1.0", "anthropic>=0.30"]
+
+[project.scripts]
+catprefbench = "catprefbench.run:main"
+
+[tool.setuptools]
+packages = ["catprefbench"]

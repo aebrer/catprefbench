@@ -1,0 +1,13 @@
+README.md
+pyproject.toml
+catprefbench/__init__.py
+catprefbench/core.py
+catprefbench/run.py
+catprefbench.egg-info/PKG-INFO
+catprefbench.egg-info/SOURCES.txt
+catprefbench.egg-info/dependency_links.txt
+catprefbench.egg-info/entry_points.txt
+catprefbench.egg-info/requires.txt
+catprefbench.egg-info/top_level.txt
+tests/test_core.py
+tests/test_gate.py
